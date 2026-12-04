@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -16,10 +17,39 @@ INDEX = Path(__file__).resolve().parent.parent / "index.html"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
 
+REQUESTS = []  # every request made for the platform currently being fetched
+
+
 def fetch(url):
+    """GET a URL and record what came back, so failures can be diagnosed from the log."""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode("utf-8", "replace")
+    entry = {"url": url, "status": None, "bytes": None, "type": None, "title": None, "snippet": None}
+    REQUESTS.append(entry)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            body = r.read().decode("utf-8", "replace")
+            entry.update(status=r.status, type=r.headers.get("Content-Type"))
+    except urllib.error.HTTPError as e:
+        entry.update(status=e.code, type=e.headers.get("Content-Type") if e.headers else None)
+        raise
+    title = re.search(r"<title[^>]*>(.*?)</title>", body, re.S | re.I)
+    entry.update(
+        bytes=len(body),
+        title=" ".join(title.group(1).split())[:120] if title else None,
+        snippet=" ".join(body[:300].split()),
+    )
+    return body
+
+
+def print_requests(name, full):
+    """Log each request made for a platform; with full=True include title and body start."""
+    for e in REQUESTS:
+        print(f"  [{name}] GET {e['url']} -> status={e['status']} bytes={e['bytes']} type={e['type']}")
+        if full:
+            print(f"  [{name}]   title: {e['title']!r}")
+            print(f"  [{name}]   starts: {e['snippet']!r}")
+    if not REQUESTS:
+        print(f"  [{name}] (no requests were made)")
 
 
 def tiktok(username):
@@ -122,18 +152,26 @@ def main():
         ("Instagram", instagram, "vinnyvinnybonbon", "instagramFollowers"),
         ("YouTube", youtube, "Vinny_Bee", "youtubeSubscribers"),
     ]:
+        REQUESTS.clear()
         try:
             count = fn(user)
         except Exception as e:  # network error, block, etc.
-            print(f"{name}: fetch failed ({e}); skipping")
-            results.append((name, False, f"fetch failed: {e}"))
+            print(f"::group::{name} diagnostics (fetch failed)")
+            print(f"{name}: fetch failed ({type(e).__name__}: {e}); skipping")
+            print_requests(name, full=True)
+            print("::endgroup::")
+            results.append((name, False, f"fetch failed: {type(e).__name__}: {e}"))
             continue
         if not count:
+            print(f"::group::{name} diagnostics (count not found)")
             print(f"{name}: count not found; skipping")
+            print_requests(name, full=True)
+            print("::endgroup::")
             results.append((name, False, "count not found in response; kept existing value"))
             continue
         label = abbreviate(count)
         print(f"{name}: {count} -> {label}")
+        print_requests(name, full=False)
         new, n = re.subn(rf"(const {var} = ')[^']*(';)", rf"\g<1>{label}\g<2>", new)
         if n != 1:
             sys.exit(f"Could not find `const {var}` in index.html")
