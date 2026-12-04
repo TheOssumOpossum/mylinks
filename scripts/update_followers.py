@@ -5,6 +5,7 @@ Each platform is best-effort: if a count can't be retrieved, that platform is
 skipped and its existing value in index.html is left untouched.
 """
 import json
+import os
 import re
 import sys
 import urllib.parse
@@ -92,10 +93,30 @@ def abbreviate(n):
     return str(n)
 
 
+def report(results):
+    """Print a clear per-platform summary and add it to the Actions run summary."""
+    lines = ["", "===== Results ====="]
+    for name, ok, detail in results:
+        lines.append(f"{'OK  ' if ok else 'FAIL'} {name}: {detail}")
+    ok_n = sum(1 for _, ok, _ in results if ok)
+    lines.append(f"{ok_n}/{len(results)} retrieved")
+    print("\n".join(lines))
+    for name, ok, detail in results:
+        if not ok:
+            print(f"::error title={name} count not retrieved::{detail}")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        md = ["## Follower counts", "", "| Platform | Status | Detail |", "|---|---|---|"]
+        for name, ok, detail in results:
+            md.append(f"| {name} | {'✅ retrieved' if ok else '❌ failed'} | {detail} |")
+        with open(summary, "a") as f:
+            f.write("\n".join(md) + "\n")
+
+
 def main():
     text = INDEX.read_text()
     new = text
-    failed = []
+    results = []  # (platform, succeeded, detail)
     for name, fn, user, var in [
         ("TikTok", tiktok, "spreadsheetnerd", "tiktokFollowers"),
         ("Instagram", instagram, "vinnyvinnybonbon", "instagramFollowers"),
@@ -105,22 +126,25 @@ def main():
             count = fn(user)
         except Exception as e:  # network error, block, etc.
             print(f"{name}: fetch failed ({e}); skipping")
-            failed.append(name)
+            results.append((name, False, f"fetch failed: {e}"))
             continue
         if not count:
             print(f"{name}: count not found; skipping")
-            failed.append(name)
+            results.append((name, False, "count not found in response; kept existing value"))
             continue
         label = abbreviate(count)
         print(f"{name}: {count} -> {label}")
         new, n = re.subn(rf"(const {var} = ')[^']*(';)", rf"\g<1>{label}\g<2>", new)
         if n != 1:
             sys.exit(f"Could not find `const {var}` in index.html")
+        results.append((name, True, f"{count} -> {label}"))
     if new != text:
         INDEX.write_text(new)
         print("index.html updated")
     else:
         print("No changes")
+    report(results)
+    failed = [name for name, ok, _ in results if not ok]
     if failed:
         # Counts that did load are already saved above; exit non-zero so the run shows as failed.
         sys.exit(f"Failed to read follower count for: {', '.join(failed)}")
