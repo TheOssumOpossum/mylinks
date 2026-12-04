@@ -36,7 +36,7 @@ def _parse_abbreviated(text):
 def youtube(handle):
     """Read the (already abbreviated) subscriber count from the channel page."""
     page = fetch(f"https://www.youtube.com/@{handle}")
-    m = re.search(r'"(?:simpleText|content)":"([\d.,]+[KMB]?) subscribers?"', page)
+    m = re.search(r'"([\d.,]+[KMB]?) subscribers?\b', page)
     return _parse_abbreviated(m.group(1)) if m else None
 
 
