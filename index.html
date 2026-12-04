@@ -277,7 +277,7 @@
       </div>
       <div class="link-pill">
         <span class="label">@Vinny_Bee</span>
-        <span class="sublabel">My YouTube channel</span>
+        <span class="sublabel" id="youtube-subscribers">My YouTube channel</span>
       </div>
     </a>
 
@@ -327,8 +327,12 @@
   <script>
     const tiktokFollowers = '5.8K';
     const instagramFollowers = '3K';
+    const youtubeSubscribers = ''; // filled in by scripts/update_followers.py
     document.getElementById('tiktok-followers').textContent = tiktokFollowers + ' followers';
     document.getElementById('instagram-followers').textContent = instagramFollowers + ' followers';
+    if (youtubeSubscribers) {
+      document.getElementById('youtube-subscribers').textContent = youtubeSubscribers + ' subscribers';
+    }
 
     const mainPic = document.getElementById('profile-pic');
     const gravity = 0.2;

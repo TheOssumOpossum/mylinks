@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch TikTok / Instagram follower counts and update the pills in index.html.
+"""Fetch TikTok / Instagram follower and YouTube subscriber counts and update the pills in index.html.
 
 Each platform is best-effort: if a count can't be retrieved, that platform is
 skipped and its existing value in index.html is left untouched.
@@ -25,6 +25,19 @@ def tiktok(username):
     page = fetch(f"https://www.tiktok.com/@{username}")
     m = re.search(r'"followerCount":(\d+)', page)
     return int(m.group(1)) if m else None
+
+
+def _parse_abbreviated(text):
+    """'1.23K' -> 1230, '4M' -> 4000000, '950' -> 950."""
+    mult = {"K": 1_000, "M": 1_000_000, "B": 1_000_000_000}.get(text[-1].upper(), 1)
+    return round(float(text.rstrip("KMBkmb").replace(",", "")) * mult)
+
+
+def youtube(handle):
+    """Read the (already abbreviated) subscriber count from the channel page."""
+    page = fetch(f"https://www.youtube.com/@{handle}")
+    m = re.search(r'"([\d.,]+[KMB]?) subscribers?\b', page)
+    return _parse_abbreviated(m.group(1)) if m else None
 
 
 LINKTREE = "https://linktr.ee/vinnybonbon"
@@ -86,6 +99,7 @@ def main():
     for name, fn, user, var in [
         ("TikTok", tiktok, "spreadsheetnerd", "tiktokFollowers"),
         ("Instagram", instagram, "vinnyvinnybonbon", "instagramFollowers"),
+        ("YouTube", youtube, "Vinny_Bee", "youtubeSubscribers"),
     ]:
         try:
             count = fn(user)
